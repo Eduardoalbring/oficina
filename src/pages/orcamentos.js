@@ -100,7 +100,8 @@ const Orcamentos = {
           </div>
           <div class="form-group">
             <label>Veículo</label>
-            <select id="orc-veiculo_id"><option value="">Nenhum</option>${veiculoOpts}</select>
+            <select id="orc-veiculo_id" onchange="Orcamentos.verificarManutencoes(this.value)"><option value="">Nenhum</option>${veiculoOpts}</select>
+            <div id="orc-alertas-manutencao"></div>
           </div>
         </div>
         <div class="form-group">
@@ -318,5 +319,36 @@ const Orcamentos = {
         Toast.error('Erro ao excluir');
       }
     });
+  },
+
+  async verificarManutencoes(veiculoId) {
+    const alertasDiv = document.getElementById('orc-alertas-manutencao');
+    if (!alertasDiv) return;
+    if (!veiculoId) {
+      alertasDiv.innerHTML = '';
+      return;
+    }
+
+    try {
+      const previsao = await electronAPI.veiculos.previsaoManutencao(veiculoId);
+      if (previsao && previsao.alertas && previsao.alertas.length > 0) {
+        let html = '<div style="margin-top:12px; padding:12px; background:var(--bg-card); border-left:4px solid var(--warning-color); border-radius:4px;">';
+        html += '<strong style="color:var(--text-primary); display:block; margin-bottom:8px">⚠️ Atenção: Manutenções Pendentes/Próximas</strong>';
+        previsao.alertas.forEach(a => {
+          const color = a.status === 'vencido' ? 'var(--danger-color)' : 'var(--warning-color)';
+          html += `<div style="font-size:0.9em; margin-bottom:4px">
+            <span style="color:${color}">• ${a.manutencao.descricao}</span> 
+            (${a.motivo} - ${a.status.toUpperCase()})
+          </div>`;
+        });
+        html += '<div style="font-size:0.85em; color:var(--text-muted); margin-top:8px">Considere adicionar esses itens ao orçamento.</div></div>';
+        alertasDiv.innerHTML = html;
+      } else {
+        alertasDiv.innerHTML = '';
+      }
+    } catch(e) {
+      console.error('Erro ao buscar previsao manutencao', e);
+      alertasDiv.innerHTML = '';
+    }
   }
 };

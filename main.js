@@ -79,6 +79,12 @@ ipcMain.handle('veiculos:buscar', (_, id) => db.buscarVeiculo(id));
 ipcMain.handle('veiculos:criar', (_, dados) => db.criarVeiculo(dados));
 ipcMain.handle('veiculos:atualizar', (_, id, dados) => db.atualizarVeiculo(id, dados));
 ipcMain.handle('veiculos:excluir', (_, id) => db.excluirVeiculo(id));
+ipcMain.handle('veiculos:previsaoManutencao', (_, id) => db.getPrevisaoManutencao(id));
+
+// ============ MANUTENÇÕES ============
+ipcMain.handle('manutencoes:listar', (_, veiculoId) => db.listarManutencoes(veiculoId));
+ipcMain.handle('manutencoes:criar', (_, dados) => db.criarManutencao(dados));
+ipcMain.handle('manutencoes:excluir', (_, id) => db.excluirManutencao(id));
 
 // ============ ORÇAMENTOS ============
 ipcMain.handle('orcamentos:listar', (_, filtros) => db.listarOrcamentos(filtros));

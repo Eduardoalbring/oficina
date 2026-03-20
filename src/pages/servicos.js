@@ -100,7 +100,8 @@ const Servicos = {
           </div>
           <div class="form-group">
             <label>Veículo</label>
-            <select id="serv-veiculo_id"><option value="">Nenhum</option>${veiculoOpts}</select>
+            <select id="serv-veiculo_id" onchange="Servicos.verificarManutencoes(this.value)"><option value="">Nenhum</option>${veiculoOpts}</select>
+            <div id="serv-alertas-manutencao"></div>
           </div>
         </div>
         <div class="form-row">
@@ -239,5 +240,36 @@ const Servicos = {
         Toast.error('Erro ao excluir OS');
       }
     });
+  },
+
+  async verificarManutencoes(veiculoId) {
+    const alertasDiv = document.getElementById('serv-alertas-manutencao');
+    if (!alertasDiv) return;
+    if (!veiculoId) {
+      alertasDiv.innerHTML = '';
+      return;
+    }
+
+    try {
+      const previsao = await electronAPI.veiculos.previsaoManutencao(veiculoId);
+      if (previsao && previsao.alertas && previsao.alertas.length > 0) {
+        let html = '<div style="margin-top:12px; padding:12px; background:var(--bg-card); border-left:4px solid var(--warning-color); border-radius:4px;">';
+        html += '<strong style="color:var(--text-primary); display:block; margin-bottom:8px">⚠️ Atenção: Manutenções Pendentes/Próximas</strong>';
+        previsao.alertas.forEach(a => {
+          const color = a.status === 'vencido' ? 'var(--danger-color)' : 'var(--warning-color)';
+          html += `<div style="font-size:0.9em; margin-bottom:4px">
+            <span style="color:${color}">• ${a.manutencao.descricao}</span> 
+            (${a.motivo} - ${a.status.toUpperCase()})
+          </div>`;
+        });
+        html += '<div style="font-size:0.85em; color:var(--text-muted); margin-top:8px">Sugira esses serviços ao cliente para aumentar o ticket médio.</div></div>';
+        alertasDiv.innerHTML = html;
+      } else {
+        alertasDiv.innerHTML = '';
+      }
+    } catch(e) {
+      console.error('Erro ao buscar previsao manutencao', e);
+      alertasDiv.innerHTML = '';
+    }
   }
 };

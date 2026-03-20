@@ -25,6 +25,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
     criar: (dados) => ipcRenderer.invoke('veiculos:criar', dados),
     atualizar: (id, dados) => ipcRenderer.invoke('veiculos:atualizar', id, dados),
     excluir: (id) => ipcRenderer.invoke('veiculos:excluir', id),
+    previsaoManutencao: (id) => ipcRenderer.invoke('veiculos:previsaoManutencao', id),
+  },
+
+  // Manutenções
+  manutencoes: {
+    listar: (veiculoId) => ipcRenderer.invoke('manutencoes:listar', veiculoId),
+    criar: (dados) => ipcRenderer.invoke('manutencoes:criar', dados),
+    excluir: (id) => ipcRenderer.invoke('manutencoes:excluir', id),
   },
 
   // Orçamentos

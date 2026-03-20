@@ -161,7 +161,23 @@ class Database {
         categoria TEXT DEFAULT 'outros',
         criado_em DATETIME DEFAULT CURRENT_TIMESTAMP
       );
+      CREATE TABLE IF NOT EXISTS manutencoes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        veiculo_id INTEGER NOT NULL,
+        descricao TEXT NOT NULL,
+        data_registro DATE NOT NULL,
+        km_registro REAL NOT NULL,
+        validade_meses INTEGER,
+        validade_km REAL,
+        criado_em DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (veiculo_id) REFERENCES veiculos(id) ON DELETE CASCADE
+      );
     `);
+
+    // Migrations
+    try { this.db.exec("ALTER TABLE veiculos ADD COLUMN media_km_dia REAL DEFAULT 0"); } catch (e) {}
+    try { this.db.exec("ALTER TABLE veiculos ADD COLUMN km_atualizado_em DATETIME"); } catch (e) {}
+    try { this.db.exec("UPDATE veiculos SET km_atualizado_em = criado_em WHERE km_atualizado_em IS NULL"); } catch (e) {}
 
     // Roda verificação/geração de despesas fixas para o mês atual
     try {
@@ -272,8 +288,8 @@ class Database {
 
   criarVeiculo(dados) {
     const stmt = this.db.prepare(`
-      INSERT INTO veiculos (cliente_id, marca, modelo, ano, placa, motor, cor, chassi, combustivel, km_atual, notas)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO veiculos (cliente_id, marca, modelo, ano, placa, motor, cor, chassi, combustivel, km_atual, notas, km_atualizado_em, media_km_dia)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, 0)
     `);
     const result = stmt.run(
       dados.cliente_id, dados.marca, dados.modelo, dados.ano, dados.placa,
@@ -284,14 +300,34 @@ class Database {
   }
 
   atualizarVeiculo(id, dados) {
-    const stmt = this.db.prepare(`
-      UPDATE veiculos SET cliente_id=?, marca=?, modelo=?, ano=?, placa=?, motor=?, cor=?, chassi=?, combustivel=?, km_atual=?, notas=?, atualizado_em=CURRENT_TIMESTAMP
-      WHERE id=?
-    `);
-    stmt.run(
+    const oldV = this.buscarVeiculo(id);
+    let novaMedia = oldV ? (oldV.media_km_dia || 0) : 0;
+    let updateKmDate = false;
+
+    const novoKm = parseFloat(dados.km_atual) || 0;
+    const oldKm = oldV ? (parseFloat(oldV.km_atual) || 0) : 0;
+
+    if (oldV && novoKm > oldKm) {
+      const oldDate = oldV.km_atualizado_em ? new Date(oldV.km_atualizado_em) : new Date(oldV.criado_em);
+      const diffTime = Math.abs(new Date() - oldDate);
+      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+      
+      if (diffDays > 0) {
+        let mediaAmostra = (novoKm - oldKm) / diffDays;
+        if (mediaAmostra > 1000) mediaAmostra = 1000;
+        novaMedia = novaMedia === 0 ? mediaAmostra : (novaMedia + mediaAmostra) / 2;
+      }
+      updateKmDate = true;
+    }
+
+    let query = `UPDATE veiculos SET cliente_id=?, marca=?, modelo=?, ano=?, placa=?, motor=?, cor=?, chassi=?, combustivel=?, km_atual=?, notas=?, atualizado_em=CURRENT_TIMESTAMP, media_km_dia=?`;
+    if (updateKmDate) query += `, km_atualizado_em=CURRENT_TIMESTAMP`;
+    query += ` WHERE id=?`;
+
+    this.db.prepare(query).run(
       dados.cliente_id, dados.marca, dados.modelo, dados.ano, dados.placa,
       dados.motor, dados.cor, dados.chassi, dados.combustivel,
-      dados.km_atual || 0, dados.notas, id
+      novoKm, dados.notas, novaMedia, id
     );
     return this.buscarVeiculo(id);
   }
@@ -1159,6 +1195,125 @@ class Database {
       GROUP BY mes, tipo
       ORDER BY mes DESC
     `).all();
+  }
+
+  // ============ MANUTENÇÕES PREVENTIVAS ============
+  listarManutencoes(veiculoId) {
+    return this.db.prepare('SELECT * FROM manutencoes WHERE veiculo_id = ? ORDER BY data_registro DESC').all(veiculoId);
+  }
+
+  criarManutencao(dados) {
+    const stmt = this.db.prepare(`
+      INSERT INTO manutencoes (veiculo_id, descricao, data_registro, km_registro, validade_meses, validade_km)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `);
+    const result = stmt.run(
+      dados.veiculo_id, dados.descricao, dados.data_registro, 
+      dados.km_registro || 0, dados.validade_meses || null, dados.validade_km || null
+    );
+    return { id: result.lastInsertRowid, ...dados };
+  }
+
+  excluirManutencao(id) {
+    this.db.prepare('DELETE FROM manutencoes WHERE id = ?').run(id);
+    return { success: true };
+  }
+
+  getPrevisaoManutencao(veiculoId) {
+    const veiculo = this.buscarVeiculo(veiculoId);
+    if (!veiculo) return { alertas: [], info: null };
+
+    const manutencoes = this.listarManutencoes(veiculoId);
+    const alertas = [];
+    const mediaKmDia = veiculo.media_km_dia || 0;
+    const kmAtual = veiculo.km_atual || 0;
+    const today = new Date();
+
+    for (const m of manutencoes) {
+      if (!m.validade_meses && !m.validade_km) continue;
+
+      let venciKm = null;
+      let diasParaVencerKm = null;
+      let dateEsperadaKm = null;
+
+      if (m.validade_km) {
+        venciKm = m.km_registro + m.validade_km;
+        if (mediaKmDia > 0 && venciKm > kmAtual) {
+          diasParaVencerKm = (venciKm - kmAtual) / mediaKmDia;
+          dateEsperadaKm = new Date(today.getTime() + (diasParaVencerKm * 24 * 60 * 60 * 1000));
+        } else if (venciKm <= kmAtual) {
+          diasParaVencerKm = 0;
+          dateEsperadaKm = today;
+        }
+      }
+
+      let dateEsperadaTempo = null;
+      let diasParaVencerTempo = null;
+      if (m.validade_meses) {
+        const parts = m.data_registro.split('-');
+        let year = parseInt(parts[0], 10);
+        let month = parseInt(parts[1], 10) - 1;
+        let day = parseInt(parts[2], 10);
+        const d = new Date(year, month, day);
+        d.setMonth(d.getMonth() + m.validade_meses);
+        
+        dateEsperadaTempo = d;
+        diasParaVencerTempo = (d.getTime() - today.getTime()) / (1000 * 60 * 60 * 24);
+      }
+
+      let dataVencimentoReal = null;
+      let diasRestantes = null;
+      let motivo = '';
+
+      if (dateEsperadaKm !== null && dateEsperadaTempo !== null) {
+        if (dateEsperadaKm < dateEsperadaTempo) {
+          dataVencimentoReal = dateEsperadaKm;
+          diasRestantes = diasParaVencerKm;
+          motivo = 'Por Quilometragem';
+        } else {
+          dataVencimentoReal = dateEsperadaTempo;
+          diasRestantes = diasParaVencerTempo;
+          motivo = 'Por Tempo';
+        }
+      } else if (dateEsperadaKm !== null) {
+        dataVencimentoReal = dateEsperadaKm;
+        diasRestantes = diasParaVencerKm;
+        motivo = 'Por Quilometragem';
+      } else if (dateEsperadaTempo !== null) {
+        dataVencimentoReal = dateEsperadaTempo;
+        diasRestantes = diasParaVencerTempo;
+        motivo = 'Por Tempo';
+      }
+
+      const kmFaltante = venciKm ? (venciKm - kmAtual) : null;
+      let statusAlerta = 'normal';
+      
+      if ((diasRestantes !== null && diasRestantes <= 0) || (kmFaltante !== null && kmFaltante <= 0)) {
+        statusAlerta = 'vencido';
+      } else if ((diasRestantes !== null && diasRestantes <= 30) || (kmFaltante !== null && kmFaltante <= 1000)) {
+        statusAlerta = 'proximo';
+      }
+
+      if (statusAlerta !== 'normal') {
+        alertas.push({
+          manutencao: m,
+          dataVencimentoEstimada: dataVencimentoReal ? dataVencimentoReal.toISOString().split('T')[0] : null,
+          diasRestantes: diasRestantes !== null ? Math.max(0, Math.ceil(diasRestantes)) : null,
+          kmFaltante: kmFaltante !== null ? Math.max(0, kmFaltante) : null,
+          motivo,
+          status: statusAlerta
+        });
+      }
+    }
+
+    return {
+      alertas,
+      info: {
+        kmAtual,
+        mediaKmDia,
+        calculoAtivo: mediaKmDia > 0
+      }
+    };
   }
 }
 
