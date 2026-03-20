@@ -1,0 +1,37 @@
+{
+  "name": "sistema-oficina",
+  "version": "1.0.0",
+  "description": "Sistema de Gestão para Oficinas Mecânicas",
+  "main": "main.js",
+  "scripts": {
+    "start": "start.bat",
+    "launch": "./node_modules/.bin/electron . --disable-gpu",
+    "rebuild": "electron-rebuild",
+    "dist": "electron-builder"
+  },
+  "author": "Sistema Oficina",
+  "license": "MIT",
+  "build": {
+    "appId": "com.sistemaoficina.app",
+    "productName": "Sistema Oficina",
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "target": ["nsis"]
+    },
+    "files": [
+      "**/*",
+      "!dist/*",
+      "!start.bat"
+    ]
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.10.0"
+  },
+  "devDependencies": {
+    "electron": "^31.7.7",
+    "electron-builder": "^24.13.3",
+    "electron-rebuild": "^3.2.9"
+  }
+}
